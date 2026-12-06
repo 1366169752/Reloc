@@ -1,0 +1,170 @@
+name: Build Reloc IPA (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # 有 MFi 凭据时才会注入；没有则跳过，编出的 App 无法通过外设鉴权
+      - name: Inject MFi credentials (optional)
+        env:
+          MFI_P7B_B64: ${{ secrets.MFI_P7B_B64 }}
+          MFI_PK8_B64: ${{ secrets.MFI_PK8_B64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p Reloc/Resources/MFi
+          if [ -n "${MFI_P7B_B64}" ]; then
+            printf '%s' "$MFI_P7B_B64" | tr -d '\n' | openssl base64 -d -A > Reloc/Resources/MFi/certificate.p7b
+            echo "certificate.p7b injected"
+          fi
+          if [ -n "${MFI_PK8_B64}" ]; then
+            printf '%s' "$MFI_PK8_B64" | tr -d '\n' | openssl base64 -d -A > Reloc/Resources/MFi/identity.pk8
+            echo "identity.pk8 injected"
+          fi
+          ls -l Reloc/Resources/MFi
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build Release (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -target Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS=""
+
+      - name: Package Payload into IPA
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/Reloc.app"
+          test -d "$APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/Reloc.app
+          ( cd build && zip -qry Reloc-unsigned.ipa Payload )
+          du -h build/Reloc-unsigned.ipa
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build/Payload/Reloc.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Payload/Reloc.app/Info.plist
+          lipo -archs build/Payload/Reloc.app/Reloc
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-unsigned-ipa
+          path: build/Reloc-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+name: Build Reloc IPA (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    runs-on: macos-14
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # 有 MFi 凭据时才会注入；没有则跳过，编出的 App 无法通过外设鉴权
+      - name: Inject MFi credentials (optional)
+        env:
+          MFI_P7B_B64: ${{ secrets.MFI_P7B_B64 }}
+          MFI_PK8_B64: ${{ secrets.MFI_PK8_B64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p Reloc/Resources/MFi
+          if [ -n "${MFI_P7B_B64}" ]; then
+            printf '%s' "$MFI_P7B_B64" | tr -d '\n' | openssl base64 -d -A > Reloc/Resources/MFi/certificate.p7b
+            echo "certificate.p7b injected"
+          fi
+          if [ -n "${MFI_PK8_B64}" ]; then
+            printf '%s' "$MFI_PK8_B64" | tr -d '\n' | openssl base64 -d -A > Reloc/Resources/MFi/identity.pk8
+            echo "identity.pk8 injected"
+          fi
+          ls -l Reloc/Resources/MFi
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build Release (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project Reloc.xcodeproj \
+            -target Reloc \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS=""
+
+      - name: Package Payload into IPA
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/Reloc.app"
+          test -d "$APP"
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/Reloc.app
+          ( cd build && zip -qry Reloc-unsigned.ipa Payload )
+          du -h build/Reloc-unsigned.ipa
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build/Payload/Reloc.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/Payload/Reloc.app/Info.plist
+          lipo -archs build/Payload/Reloc.app/Reloc
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-unsigned-ipa
+          path: build/Reloc-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
